@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simulator Kominusi - PILMoro</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- QRCode.js (small lib) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs2@0.0.2/qrcode.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #ffffff;
+      --accent: #c91212; /* merah PILMoro */
+      --accent-dark: #000000; /* hitam */
+      --muted: #666;
+      --card-shadow: 0 6px 18px rgba(0,0,0,0.08);
+    }
+    html,body{height:100%; margin:0; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+    body{background:var(--bg); color:#111; padding:18px; box-sizing:border-box;}
+    .app {
+      max-width:1200px; margin:0 auto;
+      display:grid; grid-template-columns: 360px 1fr 320px; gap:18px;
+    }
+    header{grid-column:1/-1; display:flex; align-items:center; gap:12px; margin-bottom:8px;}
+    .logo {width:56px; height:56px; border-radius:8px; background:linear-gradient(135deg,var(--accent),#7a0a0a); display:flex; align-items:center; justify-content:center; color:white; font-weight:700; font-size:18px;}
+    h1{font-size:20px; margin:0;}
+    .subtitle{color:var(--muted); font-size:13px;}
+
+    .card {background:white; border-radius:12px; padding:14px; box-shadow:var(--card-shadow);}
+    .panel {position:sticky; top:18px;}
+
+    /* Left column controls */
+    .section-title {display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
+    label.small {font-size:13px; color:var(--muted); display:block; margin-bottom:6px;}
+    select, input[type="range"], input[type="number"] {
+      width:100%;
+      margin-bottom:12px;
+    }
+    .param-row{display:flex; gap:8px;}
+    .param-row > div{flex:1;}
+
+    button.primary {
+      background:var(--accent); color:white; border:0; padding:10px 12px; border-radius:8px; cursor:pointer;
+      box-shadow: 0 4px 10px rgba(201,18,18,0.18);
+    }
+    button.ghost { background:transparent; color:var(--accent-dark); border:1px solid #eee; padding:8px 10px; border-radius:8px; cursor:pointer; }
+
+    /* center content (graph + animation) */
+    .content { display:flex; flex-direction:column; gap:12px; }
+    .canvas-wrap { display:flex; gap:12px; align-items:flex-start; }
+    #simCanvas { border-radius:10px; background: linear-gradient(180deg,#fafafa,#fff); width:100%; height:260px; box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
+
+    /* right column */
+    .result { display:flex; flex-direction:column; gap:8px; }
+    .big-num { font-size:28px; font-weight:700; color:var(--accent-dark); }
+    .small-muted { font-size:13px; color:var(--muted); }
+
+    footer { grid-column:1/-1; margin-top:14px; font-size:13px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;}
+
+    /* responsive */
+    @media (max-width: 1000px){
+      .app{grid-template-columns: 1fr; padding:12px;}
+      .panel{position:static;}
+      #simCanvas{height:200px;}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">PILM</div>
+      <div>
+        <h1>Simulator Kominusi (Crushing & Grinding)</h1>
+        <div class="subtitle">Interaktif — pilih mesin, atur parameter, lihat P80 & grafik — cocok untuk pembelajaran</div>
+      </div>
+      <div style="margin-left:auto; text-align:right;">
+        <div style="font-weight:600; color:var(--accent-dark)">Politeknik Industri Logam Morowali</div>
+        <div style="font-size:12px; color:var(--muted)">Versi prototipe — simulasinya bersifat edukatif</div>
+      </div>
+    </header>
+
+    <!-- Left panel: controls -->
+    <aside class="card panel">
+      <div class="section-title">
+        <strong>Pilihan Proses</strong>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="small">Tahap 1: Crushing — Pilih alat</label>
+        <select id="crusherSelect">
+          <option value="jaw">Jaw Crusher</option>
+          <option value="cone">Cone Crusher</option>
+          <option value="hammer">Hammer Mill</option>
+        </select>
+
+        <div id="crusherParams" style="margin-top:6px;">
+          <!-- crusher-specific params injected here -->
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid #f0f0f0;margin:12px 0;">
+
+      <div style="margin-bottom:12px;">
+        <label class="small">Tahap 2: Grinding — Pilih alat</label>
+        <select id="millSelect">
+          <option value="ball">Ball Mill</option>
+          <option value="rod">Rod Mill</option>
+          <option value="sag">SAG Mill</option>
+        </select>
+
+        <div id="millParams" style="margin-top:6px;">
+          <!-- mill-specific params injected here -->
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid #f0f0f0;margin:12px 0;">
+
+      <div>
+        <label class="small">Parameter Umum</label>
+        <div class="param-row">
+          <div>
+            <label class="small">Feed size (mm)</label>
+            <input id="feedSize" type="range" min="5" max="200" value="50">
+            <div style="font-size:13px; text-align:right;"><span id="feedSizeVal">50</span> mm</div>
+          </div>
+        </div>
+
+        <label class="small">Feed Tonnage (ton/h)</label>
+        <input id="feedTonnage" type="number" min="1" max="10000" value="100">
+
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button id="runBtn" class="primary">Jalankan Simulasi</button>
+          <button id="resetBtn" class="ghost">Reset</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center content: animation + graphs -->
+    <main class="card content">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Animasi & Grafik</strong>
+        <div style="font-size:13px; color:var(--muted)">Pindah antar tab untuk melihat distribusi ukuran</div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="simCanvas" width="800" height="260"></canvas>
+        <div style="width:420px;">
+          <canvas id="distChart" width="420" height="260"></canvas>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:12px;">
+        <div class="card" style="flex:1;">
+          <strong>Hasil Crushing → Grinding</strong>
+          <div style="margin-top:8px;">
+            <div class="small-muted">P80 Crushing (setelah crusher):</div>
+            <div class="big-num" id="p80_crush">- µm</div>
+            <div class="small-muted">P80 Grinding (akhir):</div>
+            <div class="big-num" id="p80_final">- µm</div>
+          </div>
+        </div>
+
+        <div class="card" style="width:260px;">
+          <strong>Angka & Energi</strong>
+          <div style="margin-top:8px;">
+            <div class="small-muted">Specific Energy Grinding (kWh/ton)</div>
+            <div class="big-num" id="se_grind">-</div>
+
+            <div style="margin-top:10px;" class="small-muted">Catatan</div>
+            <div style="font-size:13px; color:var(--muted)">Model: campuran empiris + Bond untuk grinding. Hasil bersifat ilustratif.</div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right column: QR + download -->
+    <aside class="card panel">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>QR Access</strong>
+        <div style="font-size:12px; color:var(--muted)">Scan dengan HP</div>
+      </div>
+
+      <div id="qrcode" style="margin:12px auto; width:220px; height:220px;"></div>
+      <div style="text-align:center; font-size:13px; color:var(--muted); margin-bottom:8px;">Scan untuk buka simulator ini<br/><small>(pastikan file di-host supaya QR mengarah ke URL publik)</small></div>
+
+      <div style="display:flex; gap:8px;">
+        <button id="downloadBtn" class="primary" style="flex:1">Unduh HTML</button>
+        <button id="hostGuideBtn" class="ghost" style="flex:1">Cara Hosting</button>
+      </div>
+
+      <hr style="border:none;border-top:1px solid #f0f0f0;margin:12px 0;">
+
+      <div style="font-size:13px; color:var(--muted)">
+        Versi prototipe — penggunaan untuk pembelajaran. <br/><br/>
+        © Politeknik Industri Logam Morowali
+      </div>
+    </aside>
+
+    <footer>
+      <div>Petunjuk: Pilih crusher & mill → set parameter → klik <strong>Jalankan Simulasi</strong>.</div>
+      <div>Hasil bersifat edukatif. Untuk eksperimen lanjutan, bisa tambah model Bond/Morrell yang lebih rinci.</div>
+    </footer>
+  </div>
+
+  <!-- JS logic -->
+  <script>
+    /*******************************************************
+     * Simulator Kominusi - Single-file prototype
+     * - Pilihan crusher & mill dengan parameter
+     * - Perhitungan kasar untuk P80 crushing & grinding
+     * - Distribusi ukuran (kurva lolos)
+     * - Animasi sederhana di canvas
+     *
+     * Save file as: simulator_kominusi.html
+     *******************************************************/
+
+    // Utility
+    function mmToMicron(mm){ return mm * 1000; }
+    function micronToMm(um){ return um/1000; }
+
+    // DOM refs
+    const crusherSelect = document.getElementById('crusherSelect');
+    const millSelect = document.getElementById('millSelect');
+    const crusherParams = document.getElementById('crusherParams');
+    const millParams = document.getElementById('millParams');
+    const feedSize = document.getElementById('feedSize');
+    const feedSizeVal = document.getElementById('feedSizeVal');
+    const feedTonnage = document.getElementById('feedTonnage');
+
+    const runBtn = document.getElementById('runBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const p80_crush_el = document.getElementById('p80_crush');
+    const p80_final_el = document.getElementById('p80_final');
+    const se_grind_el = document.getElementById('se_grind');
+
+    // Default parameter creation functions
+    function renderCrusherParams(){
+      const type = crusherSelect.value;
+      crusherParams.innerHTML = '';
+      if(type==='jaw'){
+        crusherParams.innerHTML = `
+          <label class="small">Closed Side Setting (CSS, mm)</label>
+          <input id="css" type="range" min="2" max="50" value="20">
+          <div style="text-align:right; font-size:13px;"><span id="cssVal">20</span> mm</div>
+          <label class="small">Speed (rpm)</label>
+          <input id="crusherSpeed" type="range" min="100" max="600" value="300">
+          <div style="text-align:right; font-size:13px;"><span id="crusherSpeedVal">300</span> rpm</div>
+        `;
+      } else if(type==='cone'){
+        crusherParams.innerHTML = `
+          <label class="small">Closed Side Setting (CSS, mm)</label>
+          <input id="css" type="range" min="1" max="30" value="10">
+          <div style="text-align:right; font-size:13px;"><span id="cssVal">10</span> mm</div>
+          <label class="small">Eccentric Speed (%)</label>
+          <input id="crusherSpeed" type="range" min="20" max="100" value="60">
+          <div style="text-align:right; font-size:13px;"><span id="crusherSpeedVal">60</span> %</div>
+        `;
+      } else if(type==='hammer'){
+        crusherParams.innerHTML = `
+          <label class="small">Rotor Speed (rpm)</label>
+          <input id="css" type="range" min="200" max="1500" value="900">
+          <div style="text-align:right; font-size:13px;"><span id="cssVal">900</span> rpm</div>
+          <label class="small">Screen Size (mm)</label>
+          <input id="crusherSpeed" type="range" min="2" max="50" value="10">
+          <div style="text-align:right; font-size:13px;"><span id="crusherSpeedVal">10</span> mm</div>
+        `;
+      }
+      // bind values display
+      setTimeout(()=> {
+        const css = document.getElementById('css');
+        const cssV = document.getElementById('cssVal');
+        const cs = document.getElementById('crusherSpeed');
+        const csV = document.getElementById('crusherSpeedVal');
+        if(css){ css.oninput = ()=> cssV.innerText = css.value; cssV.innerText = css.value; }
+        if(cs){ cs.oninput = ()=> csV.innerText = cs.value; csV.innerText = cs.value; }
+      }, 50);
+    }
+
+    function renderMillParams(){
+      const type = millSelect.value;
+      millParams.innerHTML = '';
+      if(type==='ball'){
+        millParams.innerHTML = `
+          <label class="small">Mill Speed (% critical)</label>
+          <input id="millSpeed" type="range" min="30" max="120" value="75">
+          <div style="text-align:right; font-size:13px;"><span id="millSpeedVal">75</span> %</div>
+          <label class="small">Media Load (%)</label>
+          <input id="mediaLoad" type="range" min="10" max="60" value="35">
+          <div style="text-align:right; font-size:13px;"><span id="mediaLoadVal">35</span> %</div>
+          <label class="small">Grinding Time (min)</label>
+          <input id="grindTime" type="range" min="1" max="180" value="30">
+          <div style="text-align:right; font-size:13px;"><span id="grindTimeVal">30</span> min</div>
+          <label class="small">Bond Work Index Wi (kWh/ton)</label>
+          <input id="bondWi" type="range" min="5" max="20" value="12">
+          <div style="text-align:right; font-size:13px;"><span id="bondWiVal">12</span> kWh/ton</div>
+        `;
+      } else if(type==='rod'){
+        millParams.innerHTML = `
+          <label class="small">Mill Speed (% critical)</label>
+          <input id="millSpeed" type="range" min="30" max="120" value="70">
+          <div style="text-align:right; font-size:13px;"><span id="millSpeedVal">70</span> %</div>
+          <label class="small">Rod Charge (%)</label>
+          <input id="mediaLoad" type="range" min="15" max="60" value="40">
+          <div style="text-align:right; font-size:13px;"><span id="mediaLoadVal">40</span> %</div>
+          <label class="small">Grinding Time (min)</label>
+          <input id="grindTime" type="range" min="1" max="180" value="25">
+          <div style="text-align:right; font-size:13px;"><span id="grindTimeVal">25</span> min</div>
+          <label class="small">Bond Work Index Wi (kWh/ton)</label>
+          <input id="bondWi" type="range" min="5" max="20" value="14">
+          <div style="text-align:right; font-size:13px;"><span id="bondWiVal">14</span> kWh/ton</div>
+        `;
+      } else if(type==='sag'){
+        millParams.innerHTML = `
+          <label class="small">Mill Speed (% critical)</label>
+          <input id="millSpeed" type="range" min="30" max="120" value="80">
+          <div style="text-align:right; font-size:13px;"><span id="millSpeedVal">80</span> %</div>
+          <label class="small">Ball Charge (%)</label>
+          <input id="mediaLoad" type="range" min="5" max="50" value="18">
+          <div style="text-align:right; font-size:13px;"><span id="mediaLoadVal">18</span> %</div>
+          <label class="small">Grinding Time (min)</label>
+          <input id="grindTime" type="range" min="1" max="180" value="20">
+          <div style="text-align:right; font-size:13px;"><span id="grindTimeVal">20</span> min</div>
+          <label class="small">Bond Work Index Wi (kWh/ton)</label>
+          <input id="bondWi" type="range" min="5" max="20" value="10">
+          <div style="text-align:right; font-size:13px;"><span id="bondWiVal">10</span> kWh/ton</div>
+        `;
+      }
+      setTimeout(()=> {
+        const ms = document.getElementById('millSpeed');
+        const ml = document.getElementById('mediaLoad');
+        const gt = document.getElementById('grindTime');
+        const wi = document.getElementById('bondWi');
+        if(ms){ const el = document.getElementById('millSpeedVal'); ms.oninput=()=> el.innerText = ms.value; el.innerText = ms.value; }
+        if(ml){ const el = document.getElementById('mediaLoadVal'); ml.oninput=()=> el.innerText = ml.value; el.innerText = ml.value; }
+        if(gt){ const el = document.getElementById('grindTimeVal'); gt.oninput=()=> el.innerText = gt.value; el.innerText = gt.value; }
+        if(wi){ const el = document.getElementById('bondWiVal'); wi.oninput=()=> el.innerText = wi.value; el.innerText = wi.value; }
+      }, 50);
+    }
+
+    crusherSelect.onchange = renderCrusherParams;
+    millSelect.onchange = renderMillParams;
+    renderCrusherParams();
+    renderMillParams();
+
+    // feed size display
+    feedSize.oninput = ()=> feedSizeVal.innerText = feedSize.value;
+
+    // Chart.js distribution chart
+    const ctx = document.getElementById('distChart').getContext('2d');
+    let distChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{ label: 'Fraksi lolos (-)', data: [], borderWidth:2, fill:false }]
+      },
+      options: {
+        responsive:true,
+        plugins: { legend: { display:false } },
+        scales: {
+          x: { display:true, title: { display:true, text:'Ukuran Partikel (µm)' } },
+          y: { min:0, max:1, title:{display:true, text:'Fraksi lolos (-)'} }
+        }
+      }
+    });
+
+    // Canvas animation (crushing / grinding)
+    const canvas = document.getElementById('simCanvas');
+    const ctx2 = canvas.getContext('2d');
+    let animState = { mode:'idle', t:0, particles:[] };
+
+    function resizeCanvas(){
+      const ratio = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      canvas.width = w * ratio;
+      canvas.height = h * ratio;
+      ctx2.setTransform(ratio,0,0,ratio,0,0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // create particles representing rocks
+    function createParticles(count, sizeRange, speed){
+      const p = [];
+      for(let i=0;i<count;i++){
+        p.push({
+          x: Math.random()*(canvas.width/ (window.devicePixelRatio||1) - 40) + 20,
+          y: Math.random()*(canvas.height/ (window.devicePixelRatio||1) - 60) + 20,
+          vx: (Math.random()-0.5)*speed,
+          vy: (Math.random()-0.5)*speed,
+          r: Math.random()*(sizeRange[1]-sizeRange[0]) + sizeRange[0]
+        });
+      }
+      return p;
+    }
+
+    function drawParticles(){
+      ctx2.clearRect(0,0,canvas.width,canvas.height);
+      // background: subtle grid/lines
+      ctx2.fillStyle = "#fff";
+      ctx2.fillRect(0,0,canvas.width,canvas.height);
+
+      // title
+      ctx2.fillStyle = "#222";
+      ctx2.font = "600 14px Inter, Arial";
+      ctx2.fillText("Animasi Proses", 12, 24);
+
+      if(animState.mode==='crush'){
+        // show crusher icon + particles breaking
+        ctx2.fillStyle = "rgba(0,0,0,0.06)";
+        ctx2.fillRect(12,36,canvas.clientWidth-24,120); // machine area
+        ctx2.fillStyle = "#222";
+        ctx2.font = "13px Inter, Arial";
+        ctx2.fillText("Crushing: batu digerus menjadi ukuran lebih kecil", 16, 56);
+
+        // draw moving jaws/hammer simplified
+        const W = canvas.clientWidth-40;
+        const H = 90;
+        const cx = 20;
+        const cy = 72;
+        const t = (animState.t%60)/60;
+        // moving jaw angle based on t
+        ctx2.save();
+        ctx2.translate(cx, cy);
+        ctx2.fillStyle = "rgba(201,18,18,0.9)";
+        ctx2.fillRect(0, -H/2, 12, H); // stationary
+        ctx2.translate(40,0);
+        ctx2.rotate(Math.sin(animState.t*0.12)*0.12);
+        ctx2.fillStyle = "#000";
+        ctx2.fillRect(0, -H/2, 12, H); // moving jaw
+        ctx2.restore();
+
+        // particles bounce to represent breakage
+        animState.particles.forEach(p=>{
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.15;
+          if(p.x<10 || p.x>canvas.clientWidth-10) p.vx *= -0.8;
+          if(p.y>36+120) { p.y = 36+120; p.vy *= -0.5; p.vx *= 0.8; }
+          ctx2.beginPath();
+          ctx2.fillStyle = "#bfbfbf";
+          ctx2.ellipse(p.x, p.y, p.r, p.r*0.7, 0, 0, Math.PI*2);
+          ctx2.fill();
+        });
+
+      } else if(animState.mode==='grind'){
+        // show mill rotating and balls inside
+        ctx2.fillStyle = "rgba(0,0,0,0.04)";
+        ctx2.fillRect(12,36,canvas.clientWidth-24,160); // machine area
+        ctx2.fillStyle = "#222";
+        ctx2.font = "13px Inter, Arial";
+        ctx2.fillText("Grinding: bola-bola berputar menghancurkan partikel", 16, 56);
+
+        // draw rotating drum
+        const cx = canvas.clientWidth/2;
+        const cy = 140;
+        const R = 54;
+        ctx2.save();
+        ctx2.translate(cx, cy);
+        ctx2.beginPath();
+        ctx2.strokeStyle = "#ddd";
+        ctx2.lineWidth = 6;
+        ctx2.arc(0,0,R,0,Math.PI*2);
+        ctx2.stroke();
+        // balls
+        const N = 12;
+        for(let i=0;i<N;i++){
+          const ang = (animState.t*0.06 + i*(Math.PI*2/N));
+          const bx = Math.cos(ang)*(R-18);
+          const by = Math.sin(ang)*(R-18);
+          ctx2.beginPath();
+          ctx2.fillStyle = (i%2===0) ? "#000" : "#c91212";
+          ctx2.arc(cx+bx, cy+by, 8, 0, Math.PI*2);
+          ctx2.fill();
+        }
+        ctx2.restore();
+      } else {
+        ctx2.fillStyle = "#222";
+        ctx2.font = "13px Inter, Arial";
+        ctx2.fillText("Tekan 'Jalankan Simulasi' untuk melihat animasi", 16, 56);
+      }
+    }
+
+    function animLoop(){
+      animState.t += 1;
+      drawParticles();
+      requestAnimationFrame(animLoop);
+    }
+    animLoop();
+
+    // calculation logic
+    function simulate(){
+      // collect inputs
+      const feed_mm = Number(feedSize.value);
+      const feed_um = mmToMicron(feed_mm); // convert mm -> µm for Bond eq.
+      const crusherType = crusherSelect.value;
+      const millType = millSelect.value;
+      const tonnage = Number(feedTonnage.value);
+
+      // crusher params
+      const cssEl = document.getElementById('css'); // used in various crusher forms
+      const crusherSpeedEl = document.getElementById('crusherSpeed');
+      let css = cssEl ? Number(cssEl.value) : 20;
+      let crusherSpeed = crusherSpeedEl ? Number(crusherSpeedEl.value) : 300;
+
+      // mill params
+      const millSpeedEl = document.getElementById('millSpeed');
+      const mediaLoadEl = document.getElementById('mediaLoad');
+      const grindTimeEl = document.getElementById('grindTime');
+      const bondWiEl = document.getElementById('bondWi');
+
+      const millSpeedPct = millSpeedEl ? Number(millSpeedEl.value) : 75;
+      const mediaLoadPct = mediaLoadEl ? Number(mediaLoadEl.value) : 35;
+      const grindTimeMin = grindTimeEl ? Number(grindTimeEl.value) : 30;
+      const bondWi = bondWiEl ? Number(bondWiEl.value) : 12;
+
+      // 1) Crushing model (empiris sederhana)
+      // Convert feed mm to um; CSS may be in mm as input: estimate P80_crush in µm
+      // Heuristics:
+      // - Jaw: P80_crush ≈ CSS(mm)*1000 * factor (1.1 ~ 3) depending on feed and speed
+      // - Cone: more fine for same CSS
+      // - Hammer: screen size -> similar to CSS but more fines
+      let p80_crush_um;
+      if(crusherType==='jaw'){
+        // reduction depends on CSS and speed: faster -> slightly more breakage
+        let speedFactor = 1 + (crusherSpeed - 300)/1200; // small effect
+        p80_crush_um = Math.max(100, css * 1000 * (1.4 / speedFactor));
+      } else if(crusherType==='cone'){
+        let eff = 1 - (crusherSpeed/200); // higher speed -> more fine (limited)
+        p80_crush_um = Math.max(80, css * 1000 * (1.1 * Math.max(0.7, eff)));
+      } else { // hammer
+        // use screen size (css variable holds rotor speed in this template) - but we labeled it differently
+        // if css large (rpm) assume larger breakage; use crusherSpeed as screen size fallback
+        const screen_mm = crusherSpeed || 10;
+        p80_crush_um = Math.max(50, screen_mm * 1000 * 0.9);
+      }
+
+      // keep a sanity bound: cannot be larger than original feed
+      p80_crush_um = Math.min(p80_crush_um, feed_um);
+
+      // 2) Grinding model (Bond's law simplified)
+      // Bond: E = 10 * Wi * (1/sqrt(P80) - 1/sqrt(F80))
+      // Solve for P80 given E (energy input). We'll estimate energy from grindTime, mediaLoad, millSpeed, and tonnage.
+      // First estimate specific grinding energy E_spec (kWh/ton) from user-controlled features:
+      // baseline energy ~ (grindTimeMin * 0.3) * (mediaLoad%/35) * (millSpeed%/75) * factor_by_milltype
+      let millTypeFactor = (millType==='ball')?1.0: (millType==='rod')?0.9:1.1; // SAG slightly higher
+      let E_spec = grindTimeMin * 0.25 * (mediaLoadPct/35) * (millSpeedPct/75) * millTypeFactor;
+      // scale to realistic band:
+      E_spec = Math.max(0.5, Math.min(200, E_spec)); // kWh/ton
+
+      // Use Bond to estimate P80_final (µm)
+      const F80 = p80_crush_um; // feed to mill
+      const E = E_spec; // kWh/ton applied
+      const Wi = bondWi; // from input
+
+      // Avoid division by zero: 1/sqrt(P80) = 1/sqrt(F80) + E/(10*Wi)
+      let inv_sqrt_P80 = 1/Math.sqrt(F80) + (E / (10 * Wi));
+      let P80_final_um = Math.pow(1 / inv_sqrt_P80, 2);
+
+      // enforce lower limits (practical)
+      P80_final_um = Math.max(1, Math.min(P80_final_um, F80));
+
+      // Specific energy reported
+      const se_report = E_spec.toFixed(2);
+
+      // show results
+      p80_crush_el.innerText = `${(p80_crush_um).toFixed(0)} µm`;
+      p80_final_el.innerText = `${(P80_final_um).toFixed(1)} µm`;
+      se_grind_el.innerText = `${se_report}`;
+
+      // update distribution chart
+      updateDistributionChart(P80_final_um, feed_um);
+
+      // set animation state
+      animState.mode = 'crush';
+      animState.particles = createParticles(18, [6, 18], 2.2);
+      setTimeout(()=> {
+        animState.mode = 'grind';
+        // reduce particles, more fluid motion
+        animState.particles = createParticles(8, [2,6], 0.6);
+      }, 2300);
+
+      // allow quick return to idle after some time
+      setTimeout(()=> { animState.mode = 'idle'; }, 8000);
+    }
+
+    function updateDistributionChart(P80_final_um, F80_um){
+      // create x axis from 1 µm up to original feed um (log spaced)
+      const maxX = Math.max(F80_um, P80_final_um*8);
+      const xs = [];
+      const ys = [];
+      for(let i=0;i<80;i++){
+        const x = Math.round(Math.exp(Math.log(1) + (i/79)*(Math.log(maxX)-Math.log(1))));
+        xs.push(x);
+        // cumulative passing using simple function: 1 - exp(-(x/P80)^k)
+        const k = 0.9; // shape factor
+        const frac = 1 - Math.exp(-Math.pow(x / P80_final_um, k));
+        ys.push(Math.min(1, Math.max(0, frac)));
+      }
+      distChart.data.labels = xs;
+      distChart.data.datasets[0].data = ys;
+      distChart.update();
+    }
+
+    runBtn.onclick = simulate;
+    resetBtn.onclick = ()=> { location.reload(); };
+
+    // QR code generation: uses current location href so after hosting it will be correct
+    function genQR(){
+      const qdiv = document.getElementById('qrcode');
+      qdiv.innerHTML = '';
+      const url = window.location.href;
+      // If file:// then show note
+      new QRCode(qdiv, {
+        text: url,
+        width: 220,
+        height: 220,
+        colorDark : "#000000",
+        colorLight : "#ffffff",
+        correctLevel : QRCode.CorrectLevel.H
+      });
+      // tiny caption if local file
+      if(url.startsWith('file://')){
+        qdiv.insertAdjacentHTML('beforeend', '<div style="font-size:12px; color:#c00; text-align:center; margin-top:6px;">(File lokal: QR tidak akan mengarah ke URL publik. Host file untuk QR publik.)</div>');
+      }
+    }
+    genQR();
+
+    // Download HTML feature: create a blob from current document (user may want to download)
+    document.getElementById('downloadBtn').onclick = function(){
+      const html = '<!DOCTYPE html>\\n' + document.documentElement.outerHTML;
+      const blob = new Blob([html], {type:'text/html'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'simulator_kominusi.html';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    // Hosting guide button -> quick help modal/simple alert (links to recommended hosts)
+    document.getElementById('hostGuideBtn').onclick = function(){
+      alert("Saran hosting cepat:\\n1) GitHub Pages: buat repo, upload file, aktifkan Pages pada branch main.\\n2) Netlify: drag & drop file ke Netlify Drop.\\n3) Vercel: import repo dan deploy.\\nSetelah di-host, buka URL publik dan QR akan otomatis mengarah ke URL tersebut.");
+    };
+
+    // initialize small animation particles
+    animState.particles = createParticles(12,[6,18],1.2);
+
+  </script>
+</body>
+</html>
